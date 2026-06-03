@@ -1,0 +1,91 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  USER
+}
+
+model User {
+  id        String      @id @default(cuid())
+  name      String?
+  email     String      @unique
+  password  String
+  role      Role        @default(USER)
+  createdAt DateTime    @default(now())
+  orders    Order[]
+  quotations Quotation[]
+}
+
+model Product {
+  id            String          @id @default(cuid())
+  sku           String          @unique
+  name          String
+  description   String?
+  category      String
+  baseUnit      String          // e.g. "g", "mL", "item"
+  basePrice     Decimal         @db.Decimal(20, 6) // price per base unit
+  stockQuantity Decimal         @db.Decimal(20, 6) // stock in base unit
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+  orderItems    OrderItem[]
+  quotationItems QuotationItem[]
+}
+
+model Quotation {
+  id          String          @id @default(cuid())
+  userId      String
+  user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  totalAmount Decimal         @db.Decimal(20, 6)
+  status      String          @default("DRAFT") // DRAFT, CONVERTED
+  createdAt   DateTime        @default(now())
+  items       QuotationItem[]
+}
+
+model QuotationItem {
+  id                String    @id @default(cuid())
+  quotationId       String
+  quotation         Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  productId         String
+  product           Product   @relation(fields: [productId], references: [id])
+  quantity          Decimal   @db.Decimal(20, 6) // Quantity input by user
+  selectedUnit      String    // e.g. "kg", "g", "L", "mL", "item"
+  convertedQuantity Decimal   @db.Decimal(20, 6) // Converted quantity to base unit
+  unitPrice         Decimal   @db.Decimal(20, 6) // Unit price for selected unit
+  totalPrice        Decimal   @db.Decimal(20, 6)
+}
+
+model Order {
+  id          String      @id @default(cuid())
+  userId      String
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  totalAmount Decimal     @db.Decimal(20, 6)
+  status      String      @default("PENDING") // PENDING, APPROVED, CANCELLED
+  createdAt   DateTime    @default(now())
+  items       OrderItem[]
+}
+
+model OrderItem {
+  id                String  @id @default(cuid())
+  orderId           String
+  order             Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId         String
+  product           Product @relation(fields: [productId], references: [id])
+  quantity          Decimal @db.Decimal(20, 6) // Quantity input by user
+  orderUnit         String  // e.g. "kg", "g", "L", "mL", "item"
+  convertedQuantity Decimal @db.Decimal(20, 6) // Converted quantity to base unit
+  unitPrice         Decimal @db.Decimal(20, 6) // Unit price for selected unit
+  totalPrice        Decimal @db.Decimal(20, 6)
+}
