@@ -18,12 +18,17 @@ const createOrderSchema = z.object({
 // GET /api/orders
 export async function GET(request: NextRequest) {
   const session = await getServerSession(authOptions);
+
   if (!session) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    return NextResponse.json(
+      { error: 'Unauthorized' },
+      { status: 401 }
+    );
   }
 
   try {
     let orders;
+
     if (session.user.role === 'ADMIN') {
       orders = await orderService.listAllOrders();
     } else {
@@ -32,15 +37,22 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json(orders);
   } catch (error: any) {
-    return NextResponse.json({ error: error.message || 'Failed to fetch orders' }, { status: 500 });
+    return NextResponse.json(
+      { error: error.message || 'Failed to fetch orders' },
+      { status: 500 }
+    );
   }
 }
 
 // POST /api/orders
 export async function POST(request: NextRequest) {
   const session = await getServerSession(authOptions);
+
   if (!session) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    return NextResponse.json(
+      { error: 'Unauthorized' },
+      { status: 401 }
+    );
   }
 
   try {
@@ -49,24 +61,46 @@ export async function POST(request: NextRequest) {
 
     // Flow 1: Convert Quotation to Order
     if (validatedData.quotationId) {
-      const order = await orderService.convertQuotationToOrder(validatedData.quotationId, session.user.id);
+      const order = await orderService.convertQuotationToOrder(
+        validatedData.quotationId,
+        session.user.id
+      );
+
       return NextResponse.json(order, { status: 201 });
     }
 
     // Flow 2: Create Manual Order
     if (validatedData.items && validatedData.items.length > 0) {
-      const order = await orderService.createOrder(session.user.id, validatedData.items);
+      const order = await orderService.createOrder(
+        session.user.id,
+        validatedData.items
+      );
+
       return NextResponse.json(order, { status: 201 });
     }
 
     return NextResponse.json(
-      { error: 'Provide either a quotationId or a list of items to place an order.' },
+      {
+        error:
+          'Provide either a quotationId or a list of items to place an order.',
+      },
       { status: 400 }
     );
   } catch (error: any) {
     if (error instanceof z.ZodError) {
-      return NextResponse.json({ error: error.errors[0].message }, { status: 400 });
+      return NextResponse.json(
+        {
+          error: error.issues[0]?.message || 'Validation failed',
+        },
+        { status: 400 }
+      );
     }
-    return NextResponse.json({ error: error.message || 'Failed to place order' }, { status: 400 });
+
+    return NextResponse.json(
+      {
+        error: error.message || 'Failed to place order',
+      },
+      { status: 400 }
+    );
   }
 }
