@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
-import SessionProviderWrapper from "@/components/SessionProviderWrapper";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -14,8 +13,13 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Chemstock - Inventory & Order Management",
-  description: "Production-ready inventory, quotation, and order management for laboratories and suppliers.",
+  title: {
+    default: "ChemStock Pro",
+    template: "%s | ChemStock Pro",
+  },
+  description:
+    "Professional inventory and order management system for specialty chemicals and laboratory supplies.",
+  keywords: ["inventory", "chemicals", "lab supplies", "order management"],
 };
 
 export default function RootLayout({
@@ -24,12 +28,11 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html
-      lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
-    >
-      <body className="min-h-full flex flex-col bg-slate-950 text-slate-100">
-        <SessionProviderWrapper>{children}</SessionProviderWrapper>
+    <html lang="en" className="dark">
+      <body
+        className={`${geistSans.variable} ${geistMono.variable} antialiased bg-[#0a0a0a] text-white`}
+      >
+        {children}
       </body>
     </html>
   );

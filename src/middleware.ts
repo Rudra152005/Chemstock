@@ -1,30 +1,59 @@
-import { withAuth } from 'next-auth/middleware';
-import { NextResponse } from 'next/server';
+import { NextResponse } from "next/server";
+import { auth } from "@/lib/auth";
 
-export default withAuth(
-  function middleware(req) {
-    const token = req.nextauth.token;
-    const role = token?.role;
-    const pathname = req.nextUrl.pathname;
+// Routes accessible only to ADMIN
+const ADMIN_ONLY_PATTERNS = [
+  /^\/dashboard\/products\/new/,
+  /^\/dashboard\/products\/.*\/edit/,
+  /^\/dashboard\/inventory/,
+];
 
-    // 1. If trying to access admin pages but is not an ADMIN, redirect to seller dashboard
-    if (pathname.startsWith('/admin') && role !== 'ADMIN') {
-      return NextResponse.redirect(new URL('/dashboard', req.url));
+// Routes accessible only to SELLER
+const SELLER_ONLY_PATTERNS = [/^\/dashboard\/quotations\/new/];
+
+export default auth((req) => {
+  const { nextUrl, auth: session } = req as typeof req & {
+    auth: { user?: { role?: string } } | null;
+  };
+  const pathname = nextUrl.pathname;
+
+  // ─── Unauthenticated users ──────────────────────────────────────────────
+  if (!session?.user) {
+    // Allow public routes
+    if (pathname === "/login" || pathname === "/register" || pathname === "/") {
+      return NextResponse.next();
     }
-
-    // 2. If trying to access seller pages but is an ADMIN, redirect to admin dashboard
-    if (pathname.startsWith('/dashboard') && role === 'ADMIN') {
-      return NextResponse.redirect(new URL('/admin', req.url));
-    }
-  },
-  {
-    callbacks: {
-      authorized: ({ token }) => !!token,
-    },
+    const loginUrl = new URL("/login", nextUrl.origin);
+    loginUrl.searchParams.set("callbackUrl", pathname);
+    return NextResponse.redirect(loginUrl);
   }
-);
 
-// Protect both routes and all sub-routes
+  const role = session.user.role;
+
+  // ─── Redirect authenticated users away from login/register ───────────────────────
+  if (pathname === "/login" || pathname === "/register" || pathname === "/") {
+    return NextResponse.redirect(new URL("/dashboard", nextUrl.origin));
+  }
+
+  // ─── ADMIN-only route guard ─────────────────────────────────────────────
+  if (ADMIN_ONLY_PATTERNS.some((p) => p.test(pathname))) {
+    if (role !== "ADMIN") {
+      return NextResponse.redirect(new URL("/dashboard", nextUrl.origin));
+    }
+  }
+
+  // ─── SELLER-only route guard ────────────────────────────────────────────
+  if (SELLER_ONLY_PATTERNS.some((p) => p.test(pathname))) {
+    if (role !== "SELLER") {
+      return NextResponse.redirect(new URL("/dashboard", nextUrl.origin));
+    }
+  }
+
+  return NextResponse.next();
+});
+
 export const config = {
-  matcher: ['/admin/:path*', '/dashboard/:path*'],
+  matcher: [
+    "/((?!api/auth|_next/static|_next/image|favicon.ico|.*\\.png$).*)",
+  ],
 };

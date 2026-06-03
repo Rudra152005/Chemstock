@@ -1,91 +1,126 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
-// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+// This is your Prisma schema file
+// Learn more about it in the docs: https://pris.ly/d/prisma-schema
 
 generator client {
   provider = "prisma-client-js"
 }
 
 datasource db {
-  provider = "postgresql"
-  url      = env("DATABASE_URL")
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 enum Role {
   ADMIN
-  USER
+  SELLER
+}
+
+enum DimensionType {
+  WEIGHT // base unit: grams (g)
+  VOLUME // base unit: milliliters (mL)
+  COUNT  // base unit: units
+}
+
+enum OrderStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  FULFILLED
+  CANCELLED
 }
 
 model User {
-  id        String      @id @default(cuid())
-  name      String?
-  email     String      @unique
-  password  String
-  role      Role        @default(USER)
-  createdAt DateTime    @default(now())
-  orders    Order[]
-  quotations Quotation[]
+  id           String      @id @default(cuid())
+  name         String
+  email        String      @unique
+  passwordHash String
+  role         Role        @default(SELLER)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  quotations   Quotation[]
+  orders       Order[]
 }
 
 model Product {
-  id            String          @id @default(cuid())
-  sku           String          @unique
-  name          String
-  description   String?
-  category      String
-  baseUnit      String          // e.g. "g", "mL", "item"
-  basePrice     Decimal         @db.Decimal(20, 6) // price per base unit
-  stockQuantity Decimal         @db.Decimal(20, 6) // stock in base unit
-  createdAt     DateTime        @default(now())
-  updatedAt     DateTime        @updatedAt
-  orderItems    OrderItem[]
-  quotationItems QuotationItem[]
+  id              String          @id @default(cuid())
+  sku             String          @unique
+  name            String
+  description     String?
+  category        String?
+  imageUrl        String?
+  dimensionType   DimensionType
+  // Quantity stored in smallest base unit (g / mL / unit)
+  inventoryQty    Decimal         @db.Decimal(30, 8)
+  // Price per 1 base unit in INR
+  basePricePerUnit Decimal        @db.Decimal(30, 8)
+  isActive        Boolean         @default(true)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  quotationItems  QuotationItem[]
+  orderItems      OrderItem[]
 }
 
 model Quotation {
   id          String          @id @default(cuid())
-  userId      String
-  user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  totalAmount Decimal         @db.Decimal(20, 6)
-  status      String          @default("DRAFT") // DRAFT, CONVERTED
+  sellerId    String
+  seller      User            @relation(fields: [sellerId], references: [id])
+  status      OrderStatus     @default(PENDING)
+  notes       String?
+  // Total in INR — NUMERIC(30,8)
+  totalAmount Decimal         @db.Decimal(30, 8)
   createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
   items       QuotationItem[]
+  order       Order?
 }
 
 model QuotationItem {
-  id                String    @id @default(cuid())
-  quotationId       String
-  quotation         Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
-  productId         String
-  product           Product   @relation(fields: [productId], references: [id])
-  quantity          Decimal   @db.Decimal(20, 6) // Quantity input by user
-  selectedUnit      String    // e.g. "kg", "g", "L", "mL", "item"
-  convertedQuantity Decimal   @db.Decimal(20, 6) // Converted quantity to base unit
-  unitPrice         Decimal   @db.Decimal(20, 6) // Unit price for selected unit
-  totalPrice        Decimal   @db.Decimal(20, 6)
+  id            String    @id @default(cuid())
+  quotationId   String
+  quotation     Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  productId     String
+  product       Product   @relation(fields: [productId], references: [id])
+  // Display unit chosen by seller (e.g. "kg")
+  requestedUnit String
+  // Quantity in requestedUnit for display
+  requestedQty  Decimal   @db.Decimal(30, 8)
+  // Quantity converted to base unit for calculations
+  baseQty       Decimal   @db.Decimal(30, 8)
+  // Price per base unit at time of quotation (snapshot)
+  unitPrice     Decimal   @db.Decimal(30, 8)
+  // lineTotal = baseQty × unitPrice
+  lineTotal     Decimal   @db.Decimal(30, 8)
+  createdAt     DateTime  @default(now())
 }
 
 model Order {
   id          String      @id @default(cuid())
-  userId      String
-  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  totalAmount Decimal     @db.Decimal(20, 6)
-  status      String      @default("PENDING") // PENDING, APPROVED, CANCELLED
+  quotationId String      @unique
+  quotation   Quotation   @relation(fields: [quotationId], references: [id])
+  sellerId    String
+  seller      User        @relation(fields: [sellerId], references: [id])
+  status      OrderStatus @default(PENDING)
+  notes       String?
+  totalAmount Decimal     @db.Decimal(30, 8)
+  approvedAt  DateTime?
+  rejectedAt  DateTime?
+  fulfilledAt DateTime?
   createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
   items       OrderItem[]
 }
 
 model OrderItem {
-  id                String  @id @default(cuid())
-  orderId           String
-  order             Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  productId         String
-  product           Product @relation(fields: [productId], references: [id])
-  quantity          Decimal @db.Decimal(20, 6) // Quantity input by user
-  orderUnit         String  // e.g. "kg", "g", "L", "mL", "item"
-  convertedQuantity Decimal @db.Decimal(20, 6) // Converted quantity to base unit
-  unitPrice         Decimal @db.Decimal(20, 6) // Unit price for selected unit
-  totalPrice        Decimal @db.Decimal(20, 6)
+  id            String  @id @default(cuid())
+  orderId       String
+  order         Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId     String
+  product       Product @relation(fields: [productId], references: [id])
+  requestedUnit String
+  requestedQty  Decimal @db.Decimal(30, 8)
+  baseQty       Decimal @db.Decimal(30, 8)
+  unitPrice     Decimal @db.Decimal(30, 8)
+  lineTotal     Decimal @db.Decimal(30, 8)
+  createdAt     DateTime @default(now())
 }

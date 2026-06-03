@@ -1,32 +1,33 @@
-import { NextAuthOptions } from 'next-auth';
-import CredentialsProvider from 'next-auth/providers/credentials';
-import { userRepository } from '@/repositories/userRepository';
-import bcrypt from 'bcryptjs';
+import NextAuth from "next-auth";
+import Credentials from "next-auth/providers/credentials";
+import { z } from "zod";
+import bcrypt from "bcryptjs";
+import prisma from "@/lib/db";
 
-export const authOptions: NextAuthOptions = {
+const loginSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(6),
+});
+
+export const { handlers, signIn, signOut, auth } = NextAuth({
   providers: [
-    CredentialsProvider({
-      name: 'Credentials',
+    Credentials({
+      name: "credentials",
       credentials: {
-        email: { label: 'Email', type: 'email', placeholder: 'name@chemstock.com' },
-        password: { label: 'Password', type: 'password' },
+        email: { label: "Email", type: "email" },
+        password: { label: "Password", type: "password" },
       },
       async authorize(credentials) {
-        if (!credentials?.email || !credentials?.password) {
-          throw new Error('Please enter your email and password.');
-        }
+        const parsed = loginSchema.safeParse(credentials);
+        if (!parsed.success) return null;
 
-        const user = await userRepository.findByEmail(credentials.email);
+        const { email, password } = parsed.data;
 
-        if (!user) {
-          throw new Error('No user found with this email address.');
-        }
+        const user = await prisma.user.findUnique({ where: { email } });
+        if (!user) return null;
 
-        const isPasswordCorrect = await bcrypt.compare(credentials.password, user.password);
-
-        if (!isPasswordCorrect) {
-          throw new Error('Invalid password. Please try again.');
-        }
+        const passwordValid = await bcrypt.compare(password, user.passwordHash);
+        if (!passwordValid) return null;
 
         return {
           id: user.id,
@@ -37,28 +38,24 @@ export const authOptions: NextAuthOptions = {
       },
     }),
   ],
-  session: {
-    strategy: 'jwt',
-    maxAge: 30 * 24 * 60 * 60, // 30 days
+  session: { strategy: "jwt" },
+  pages: {
+    signIn: "/login",
   },
   callbacks: {
     async jwt({ token, user }) {
       if (user) {
         token.id = user.id;
-        token.role = user.role;
+        token.role = (user as { role: string }).role;
       }
       return token;
     },
     async session({ session, token }) {
-      if (token && session.user) {
-        session.user.id = token.id;
-        session.user.role = token.role;
+      if (session.user) {
+        session.user.id = token.id as string;
+        session.user.role = token.role as string;
       }
       return session;
     },
   },
-  pages: {
-    signIn: '/auth',
-  },
-  secret: process.env.NEXTAUTH_SECRET,
-};
+});
